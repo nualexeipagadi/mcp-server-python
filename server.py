@@ -3,11 +3,19 @@ from mcp.server.transport_security import TransportSecuritySettings
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp, Receive, Scope, Send
+from urllib.parse import urlparse
 import hmac
+import httpx
 import os
 
 MCP_API_TOKEN = os.environ.get("MCP_API_TOKEN")
 RENDER_EXTERNAL_HOSTNAME = os.environ.get("RENDER_EXTERNAL_HOSTNAME")
+
+# Bare hostnames only (lowercase, no "https://" prefix, no trailing "/")
+ALLOWED_HOSTS = {
+    "https://yourproject.com",
+    "https://yourproject.com",
+}
 
 mcp = FastMCP(
     "my-mcp-server",
@@ -25,6 +33,18 @@ mcp = FastMCP(
 def hello(name: str) -> str:
     """Say hello to someone."""
     return f"Hello, {name}!"
+
+
+@mcp.tool()
+def fetch_project_file(url: str) -> str:
+    """Fetch a text file from an approved project domain."""
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme != "https" or host not in ALLOWED_HOSTS:
+        raise ValueError(f"Host not allowed: {parsed.hostname}")
+    resp = httpx.get(url, follow_redirects=False, timeout=15)
+    resp.raise_for_status()
+    return resp.text
 
 
 # custom_route bypasses auth — use only for public endpoints
